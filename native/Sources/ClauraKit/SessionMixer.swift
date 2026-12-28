@@ -10,6 +10,8 @@ struct SessionMixer {
         var pid: Int32?
         var children = 0
         var surface = false
+        /// Last event from an agent hook; hooks know the phase better than CPU does.
+        var hooked: Double = -.infinity
         var signature: UInt32 = 0
         var silent = false
         var runningCommand = false
@@ -23,7 +25,7 @@ struct SessionMixer {
     private var lastByCategory: [AgentCue: Double] = [:]
     private var queued: [(kind: AgentCue, due: Double)] = []
     private var manual = false
-    private var pendingStops: [String: Double] = [:]
+    private(set) var pendingStops: [String: Double] = [:]
 
     // Low six bits identify panels, bits 6–10 carry gestures, high half carries a cue edge.
     private mutating func finish(_ s: Session?, at now: Double) {
@@ -134,6 +136,7 @@ struct SessionMixer {
             s.surface = true
             s.silent = kind == .silence
         }
+        if ![.active, .waiting, .paused, .silence, .end].contains(event.kind) { s.hooked = now }
         defer { sessions[key] = s }
         if [.input, .permission, .active, .planning, .prompt, .reading, .writing, .tool, .thinking, .idle, .silence, .error].contains(kind) {
             pendingStops[key] = nil
@@ -150,6 +153,11 @@ struct SessionMixer {
             s.phase = .thinking
         case .waiting:
             if [.input, .permission, .idle, .start, .complete, .error, .waiting].contains(s.phase) { return }
+            // A quiet CPU sample does not end a turn the hooks say is still running;
+            // Stop does. The guard expires in case a hook is lost.
+            if now - s.hooked < 180 && [.prompt, .planning, .thinking, .tool, .reading, .writing].contains(s.phase) {
+                return
+            }
             if !wasSilent && s.phase != .silence { pendingStops[key] = now + 0.6 }
             s.phase = .waiting
             s.release = now + 0.6

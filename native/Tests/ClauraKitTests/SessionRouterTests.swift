@@ -160,6 +160,24 @@ struct SessionRouterTests {
         #expect(router.isEmpty)
     }
 
+    @Test("A quiet CPU sample does not end a turn the hooks report as running")
+    func hooksOutrankActivity() {
+        var mixer = SessionMixer()
+        mixer.accept(SonicEvent(.prompt, id: "tty-ttys001-42"), at: 0)
+        mixer.accept(SonicEvent(.thinking, id: "tty-ttys001-42"), at: 1)
+        mixer.accept(SonicEvent(.waiting, id: "tty-ttys001-42", group: "com.apple.Terminal"), at: 3)
+        mixer.accept(SonicEvent(.waiting, id: "tty-ttys001-42", group: "com.apple.Terminal"), at: 5)
+        #expect(mixer.sessions["tty-ttys001-42"]?.phase == .thinking)
+        #expect(mixer.pendingStops.isEmpty)
+        // Without hooks, CPU activity alone still ends the turn.
+        mixer.accept(SonicEvent(.active, id: "tty-ttys002-43", group: "com.apple.Terminal"), at: 0)
+        mixer.accept(SonicEvent(.waiting, id: "tty-ttys002-43", group: "com.apple.Terminal"), at: 3)
+        #expect(mixer.sessions["tty-ttys002-43"]?.phase == .waiting)
+        // A lost Stop hook stops guarding after three minutes.
+        mixer.accept(SonicEvent(.waiting, id: "tty-ttys001-42", group: "com.apple.Terminal"), at: 200)
+        #expect(mixer.sessions["tty-ttys001-42"]?.phase == .waiting)
+    }
+
     @Test("An audition uses the selected mix while an inherited session is active")
     func preview() throws {
         var mixer = SessionMixer()

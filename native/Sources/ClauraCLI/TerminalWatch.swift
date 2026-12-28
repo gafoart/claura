@@ -9,18 +9,49 @@ import Foundation
 /// agent hooks, so a terminal with hooks gets their detail on one session.
 struct TerminalWatch {
     let store: AtmosphereStore
-    /// A busy agent above this share of one core counts as working.
-    var threshold = 0.03
-    /// Working persists this long after the last busy sample.
-    var hold = 5.0
+    /// Average share of one core over `window` above which an agent counts as working.
+    /// A Claude Code turn mostly waits on the model: its TUI then uses 1.5–2.5 %,
+    /// while an idle agent stays under 1 %.
+    var threshold = 0.01
+    /// Seconds averaged, so a single quiet sample does not end a turn.
+    var window = 8.0
+    /// Working persists this long after the average last crossed the threshold.
+    var hold = 10.0
 
     private struct Track {
         var pid: Int32
-        var cpu: Double
-        var sampled: Double
+        var samples: [(time: Double, cpu: Double)] = []
         var lastBusy = -Double.infinity
-        var sent: SonicEvent.Kind?
         var group: String
+
+        /// Share of one core over roughly the last `window` seconds.
+        mutating func rate(adding cpu: Double, at now: Double, window: Double) -> Double? {
+            samples.append((now, cpu))
+            samples.removeAll { now - $0.time > window + 0.5 }
+            guard let first = samples.first, now - first.time >= 1.5 else { return nil }
+            return max(0, cpu - first.cpu) / (now - first.time)
+        }
+    }
+
+    /// Print each followed terminal's averaged CPU, to calibrate the threshold.
+    func calibrate(seconds: Double = 16) async {
+        var tracks: [String: Track] = [:]
+        let end = ProcessInfo.processInfo.systemUptime + seconds
+        while ProcessInfo.processInfo.systemUptime < end {
+            let now = ProcessInfo.processInfo.systemUptime
+            let table = TerminalScan.processes()
+            let children = Dictionary(grouping: table, by: \.ppid)
+            var line: [String] = []
+            for terminal in TerminalScan.terminals(from: table) {
+                guard terminal.agent != nil, let pid = terminal.pid else { continue }
+                var track = tracks[terminal.id] ?? Track(pid: pid, group: terminal.app)
+                let rate = track.rate(adding: TerminalScan.groupCPU(pid, in: table, children: children), at: now, window: window)
+                tracks[terminal.id] = track
+                line.append("\(terminal.device)=\(rate.map { String(format: "%.2f", $0 * 100) } ?? "-")")
+            }
+            print(line.joined(separator: " "))
+            try? await Task.sleep(for: .seconds(2))
+        }
     }
 
     func run(interval: Double = 2) async -> Never {
@@ -43,17 +74,13 @@ struct TerminalWatch {
                 seen.insert(terminal.id)
                 let cpu = TerminalScan.groupCPU(pid, in: table, children: children)
                 var track = tracks[terminal.id].flatMap { $0.pid == pid ? $0 : nil }
-                    ?? Track(pid: pid, cpu: cpu, sampled: now, group: terminal.app)
-                let elapsed = now - track.sampled
-                if elapsed > 0.2 {
-                    if (cpu - track.cpu) / elapsed >= threshold { track.lastBusy = now }
-                    track.cpu = cpu
-                    track.sampled = now
+                    ?? Track(pid: pid, group: terminal.app)
+                if let rate = track.rate(adding: cpu, at: now, window: window), rate >= threshold {
+                    track.lastBusy = now
                 }
                 let kind: SonicEvent.Kind = now - track.lastBusy < hold ? .active : .waiting
                 // Heartbeats keep the lease alive; only a busy agent wakes the engine.
                 send(SonicEvent(kind, id: terminal.id, group: terminal.app), start: kind == .active)
-                track.sent = kind
                 tracks[terminal.id] = track
             }
             for (id, track) in tracks where !seen.contains(id) {

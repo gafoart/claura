@@ -47,6 +47,8 @@ struct Command {
                 try? AgentEvents.hook(args[0],data:input(limit:8388608))
                 print("{}")
             } else { try AgentEvents.hook(args[0],data:input(limit:65536)) }
+        case "activity":
+            await TerminalWatch(store: store).calibrate()
         case "watch":
             guard args.isEmpty else { throw Atmosphere.Failure.invalid }
             await TerminalWatch(store: store).run()

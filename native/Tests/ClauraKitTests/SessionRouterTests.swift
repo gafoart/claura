@@ -1,3 +1,4 @@
+import Darwin
 import AVFoundation
 import Foundation
 import Testing
@@ -158,6 +159,14 @@ struct SessionRouterTests {
         #expect(throws: Atmosphere.Failure.self) { try store.profile("../bad") }
         router.accept(SonicEvent(.stop,id:"test"),at:0.3,store:store)
         #expect(router.isEmpty)
+    }
+
+    @Test("The audio owner leaves the background band a launch agent gave it")
+    func audioLeavesBackground() {
+        setpriority(PRIO_DARWIN_PROCESS, 0, PRIO_DARWIN_BG)
+        #expect(AudioHub.inBackground)
+        AudioHub.leaveBackground()
+        #expect(!AudioHub.inBackground)
     }
 
     @Test("A quiet CPU sample does not end a turn the hooks report as running")

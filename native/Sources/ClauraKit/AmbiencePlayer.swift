@@ -28,6 +28,7 @@ final class AmbiencePlayer {
             voices[key] = nil
         }
         for (key, entry) in fading where now >= entry.until {
+            Trace.write("ambience stop \(key)")
             entry.player.stop()
             fading[key] = nil
         }
@@ -45,6 +46,7 @@ final class AmbiencePlayer {
             player.currentTime = player.duration * Double(hash % 1000) / 1000
             player.pan = (Float(hash % 200) / 200 - 0.5) * 0.6
             guard player.play() else { continue }
+            Trace.write("ambience start \(key) at \(String(format: "%.2f", player.currentTime))s gain \(gain)")
             player.setVolume(gain, fadeDuration: 0.8)
             voices[key] = player
         }

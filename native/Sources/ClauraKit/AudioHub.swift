@@ -54,6 +54,11 @@ public actor AudioHub {
                 }
                 return
             }
+            // This process now plays audio. A parent started with `taskpolicy -b` or
+            // similar leaves it throttled, and a throttled render thread misses its
+            // deadlines: the output drops to silence in bursts, heard as crackling.
+            // (A launchd Background role cannot be shed this way; see WatchAgent.)
+            Self.leaveBackground()
             mixer = SessionRouter()
             lastSession = uptime
             lastRead = -.infinity
@@ -152,11 +157,22 @@ public actor AudioHub {
             return (frame.config.ambience ?? [:]).mapValues { Float(frame.config.volume / 100 * $0 / 100) }
         }, at: now)
         if !mixer.isEmpty { lastSession = now }
-        if let graph, !graph.running { self.graph = nil }
+        if Trace.enabled {
+            Trace.write(frames.sorted { $0.key < $1.key }.map { key, frame in
+                String(format: "%@=%@:%.1f/%x", key.isEmpty ? "shared" : String(key.suffix(12)), frame.config.engine, frame.config.volume, frame.mask)
+            }.joined(separator: " ") + " paused=\(paused) graph=\(graph != nil) amb=\(ambience.running)")
+        }
+        if let graph, !graph.running {
+            Trace.write("graph stopped: engine not running or device rate changed")
+            self.graph = nil
+        }
         if now - failureTime >= 2 {
             do {
                 let synth = frames.filter { $0.value.config.engine == "generative" }
-                if graph == nil && !synth.isEmpty { graph = try AudioGraph() }
+                if graph == nil && !synth.isEmpty {
+                    graph = try AudioGraph()
+                    Trace.write("graph created")
+                }
                 try graph?.apply(synth, at: now)
                 if graph?.isEmpty == true { graph = nil }
                 // Silence must cost nothing: stop the synthesizer and close the output device.
@@ -193,4 +209,13 @@ public actor AudioHub {
 
     /// Keep a standalone CLI owner alive until all leases and release tails close.
     public func wait() async { await pump?.value }
+
+    /// Leaves the Darwin background band and its CPU and I/O throttling.
+    static func leaveBackground() {
+        setpriority(PRIO_DARWIN_PROCESS, 0, 0)
+        setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_PROCESS, IOPOL_DEFAULT)
+    }
+
+    /// Whether the kernel still applies the background policy to this process.
+    static var inBackground: Bool { getpriority(PRIO_DARWIN_PROCESS, 0) != 0 }
 }

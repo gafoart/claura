@@ -120,9 +120,11 @@ enum WatchAgent {
             "ProgramArguments": [engine.path, "watch"],
             "RunAtLoad": true,
             "KeepAlive": true,
-            "ProcessType": "Background",
+            // Not Background: the engine this agent starts inherits launchd's role, and a
+            // background role keeps the render thread off real-time priority (crackling).
+            // The scan is cheap; low-priority I/O is enough.
+            "ProcessType": "Standard",
             "LowPriorityIO": true,
-            "Nice": 5,
         ]
         let data = try PropertyListSerialization.data(fromPropertyList: body, format: .xml, options: 0)
         _ = launchctl(["bootout", "gui/\(getuid())/\(label)"])

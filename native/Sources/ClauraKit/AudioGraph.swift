@@ -44,6 +44,24 @@ final class AudioGraph {
         guard let stereo = AVAudioFormat(standardFormatWithSampleRate: (16000...192000).contains(rate) ? rate : 48000, channels: 2)
         else { throw Atmosphere.Failure.unavailable }
         format = stereo
+        if Trace.enabled && !engine.isInManualRenderingMode {
+            // Output level per buffer, to spot dropouts.
+            let capture = Trace.path.flatMap { path in
+                try? AVAudioFile(forWriting: URL(fileURLWithPath: path + ".wav"),
+                                 settings: engine.mainMixerNode.outputFormat(forBus: 0).settings)
+            }
+            engine.mainMixerNode.installTap(onBus: 0, bufferSize: 2048, format: nil) { buffer, _ in
+                // At most ten minutes of audio, so a forgotten trace cannot fill the disk.
+                if let capture, capture.length < Int64(capture.processingFormat.sampleRate * 600) {
+                    try? capture.write(from: buffer)
+                }
+                guard let data = buffer.floatChannelData else { return }
+                let n = Int(buffer.frameLength)
+                var sum: Float = 0
+                for i in 0..<n { sum += data[0][i] * data[0][i] }
+                Trace.write(String(format: "out rms=%.5f", n > 0 ? (sum / Float(n)).squareRoot() : 0))
+            }
+        }
     }
 
     var running: Bool {

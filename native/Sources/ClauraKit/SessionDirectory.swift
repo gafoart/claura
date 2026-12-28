@@ -58,7 +58,8 @@ public enum SessionDirectory {
         var inventory: [String: Row] = [:]
         // CLAURA_SCAN=0 limits the list to engine leases, for isolated tests.
         let scan = ProcessInfo.processInfo.environment["CLAURA_SCAN"] != "0"
-        for terminal in scan ? TerminalScan.terminals() : [] {
+        let projects: TerminalScan.Projects = rules.protectedFolders == true ? .all : .unprotected
+        for terminal in scan ? TerminalScan.terminals(projects: projects) : [] {
             var row = Row(id: terminal.id, phase: "open",
                           title: terminal.project.map { String($0.prefix(96)) },
                           workspace: String(terminal.appName.prefix(72)))

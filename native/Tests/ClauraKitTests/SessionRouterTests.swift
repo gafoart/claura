@@ -20,6 +20,25 @@ struct SessionRouterTests {
         for terminal in TerminalScan.terminals() { #expect(terminal.id.hasPrefix("tty-")) }
     }
 
+    @Test("The scan never reads inside privacy-guarded folders unless allowed")
+    func protectedFolders() throws {
+        #expect(TerminalScan.isProtected("/Users/a/Documents/repo/src", home: "/Users/a"))
+        #expect(TerminalScan.isProtected("/Users/a/Desktop", home: "/Users/a"))
+        #expect(TerminalScan.isProtected("/Users/a/Library/Mobile Documents/x", home: "/Users/a"))
+        #expect(TerminalScan.isProtected("/Volumes/USB/repo", home: "/Users/a"))
+        #expect(!TerminalScan.isProtected("/Users/a/dev/repo", home: "/Users/a"))
+        #expect(!TerminalScan.isProtected("/Users/a/DocumentsArchive", home: "/Users/a"))
+        let repo = FileManager.default.temporaryDirectory.appendingPathComponent("claura-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: repo) }
+        try FileManager.default.createDirectory(at: repo.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try "ref: refs/heads/feature/x\n".write(to: repo.appendingPathComponent(".git/HEAD"), atomically: true, encoding: .utf8)
+        let (name, branch) = TerminalScan.project(at: repo.path, reading: .all)
+        #expect(name == repo.lastPathComponent && branch == "feature/x")
+        // Skipping touches no file: the folder name comes from the path alone.
+        let (skipped, none) = TerminalScan.project(at: repo.path, reading: .skip)
+        #expect(skipped == repo.lastPathComponent && none == nil)
+    }
+
     @Test("Solo silences every other source and overrides the session's mute")
     func solo() throws {
         let store = AtmosphereStore(root: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString))

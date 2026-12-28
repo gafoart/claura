@@ -224,9 +224,32 @@ public enum TerminalScan {
         return ("unknown", "Terminal")
     }
 
+    /// How far the scan may look into a terminal's folder.
+    public enum Projects: Sendable {
+        /// No project or branch (the background watcher needs neither).
+        case skip
+        /// Git root and branch, except inside folders macOS guards with a privacy prompt.
+        case unprotected
+        /// Git root and branch everywhere (the user granted folder access).
+        case all
+    }
+
+    /// Folders whose contents macOS guards with a privacy prompt (TCC). The path of a
+    /// process's working directory comes from the kernel; reading inside these asks.
+    public static func isProtected(_ path: String, home: String = NSHomeDirectory()) -> Bool {
+        let guarded = ["Documents", "Desktop", "Downloads", "Library/Mobile Documents", "Library/CloudStorage",
+                       "Pictures", "Movies", "Music"].map { home + "/" + $0 }
+        return path.hasPrefix("/Volumes/") || guarded.contains { path == $0 || path.hasPrefix($0 + "/") }
+    }
+
     /// Project folder and branch from the nearest git root.
-    static func project(at directory: String?) -> (String?, String?) {
+    public static func project(at directory: String?, reading: Projects = .unprotected) -> (String?, String?) {
         guard let directory else { return (nil, nil) }
+        if reading == .skip || (reading == .unprotected && isProtected(directory)) {
+            // The folder name needs no file access.
+            let name = URL(fileURLWithPath: directory).lastPathComponent
+            return (directory == NSHomeDirectory() ? "~" : name, nil)
+        }
         var url = URL(fileURLWithPath: directory)
         let home = FileManager.default.homeDirectoryForCurrentUser.path
         for _ in 0..<16 {
@@ -287,7 +310,7 @@ public enum TerminalScan {
     }
 
     /// Every live terminal of this user.
-    public static func terminals(from all: [Process] = processes()) -> [Terminal] {
+    public static func terminals(from all: [Process] = processes(), projects: Projects = .unprotected) -> [Terminal] {
         let table = Dictionary(all.map { ($0.pid, $0) }) { a, _ in a }
         let me = getuid()
         // Only terminals where this user runs something.
@@ -313,7 +336,11 @@ public enum TerminalScan {
             let command = foreground.first { !shells.contains($0.name.lowercased()) }
             let cwd = directory(agentPID ?? command?.pid ?? root.pid)
                 ?? directory(members.max { $0.started < $1.started }?.pid ?? root.pid)
-            let (project, branch) = cwd.map { dir in cache.project(dir) { TerminalScan.project(at: dir) } } ?? (nil, nil)
+            let (project, branch): (String?, String?) = switch projects {
+            case .skip: (nil, nil)
+            case .unprotected: cwd.map { dir in cache.project("u:" + dir) { TerminalScan.project(at: dir) } } ?? (nil, nil)
+            case .all: cwd.map { dir in cache.project("a:" + dir) { TerminalScan.project(at: dir, reading: .all) } } ?? (nil, nil)
+            }
             result.append(Terminal(
                 id: identifier(device: device, leader: root.pid), device: device,
                 app: host.key, appName: host.name, agent: agentName, command: command?.name,

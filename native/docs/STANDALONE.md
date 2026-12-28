@@ -73,7 +73,7 @@ La CLI responde en JSON a las operaciones de ajuste. El motor vuelve a leer el a
 
 ### Terminales de cualquier aplicación
 
-Claura detecta por sí mismo las terminales abiertas en cualquier programa: Terminal, iTerm2, Ghostty, VS Code, Warp, tmux o SSH. Lee solo la tabla de procesos del kernel. Agrupa los procesos por pseudoterminal y sube por los procesos padre hasta la aplicación que la contiene. Reconoce el agente en primer plano (Claude Code, Codex, Gemini, Aider, OpenCode y otros) y el proyecto y la rama git del directorio de trabajo. No lee la pantalla ni necesita la cooperación del programa anfitrión.
+Claura detecta por sí mismo las terminales abiertas en cualquier programa: Terminal, iTerm2, Ghostty, VS Code, Warp, tmux o SSH. Lee solo la tabla de procesos del kernel. Agrupa los procesos por pseudoterminal y sube por los procesos padre hasta la aplicación que la contiene. Reconoce el agente en primer plano (Claude Code, Codex, Gemini, Aider, OpenCode y otros) y el proyecto y la rama git del directorio de trabajo. No lee la pantalla ni necesita la cooperación del programa anfitrión. Dentro de Documentos, Escritorio, Descargas, iCloud o discos externos, Claura no lee archivos: muestra el nombre de la carpeta sin la rama, para que macOS no pida permiso. Para ver también la rama allí, añade `"protectedFolders": true` a `terminals.json` y concede el acceso cuando macOS lo pida.
 
 ```sh
 claura terminals                 # lo que detecta ahora, en JSON

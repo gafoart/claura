@@ -42,7 +42,7 @@ struct TerminalWatch {
             let table = TerminalScan.processes()
             let children = Dictionary(grouping: table, by: \.ppid)
             var line: [String] = []
-            for terminal in TerminalScan.terminals(from: table) {
+            for terminal in TerminalScan.terminals(from: table, projects: .skip) {
                 guard terminal.agent != nil, let pid = terminal.pid else { continue }
                 var track = tracks[terminal.id] ?? Track(pid: pid, group: terminal.app)
                 let rate = track.rate(adding: TerminalScan.groupCPU(pid, in: table, children: children), at: now, window: window)
@@ -63,7 +63,7 @@ struct TerminalWatch {
             let table = TerminalScan.processes()
             let children = Dictionary(grouping: table, by: \.ppid)
             var seen: Set<String> = []
-            for terminal in TerminalScan.terminals(from: table) {
+            for terminal in TerminalScan.terminals(from: table, projects: .skip) {
                 let mode = rules.mode(for: terminal.app)
                 let pid: Int32? = switch mode {
                 case "agents": terminal.agent == nil ? nil : terminal.pid

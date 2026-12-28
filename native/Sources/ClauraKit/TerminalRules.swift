@@ -10,6 +10,10 @@ public struct TerminalRules: Codable, Equatable, Sendable {
     public var fallback = "agents"
     /// Mode by application key (bundle identifier or multiplexer name).
     public var apps: [String: String] = [:]
+    /// Read git branches inside Documents, Desktop and other privacy-guarded folders.
+    /// Off by default: macOS asks for permission, and asks again after every update
+    /// of an ad-hoc signed build.
+    public var protectedFolders: Bool? = nil
 
     public init() {}
 
